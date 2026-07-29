@@ -13,6 +13,10 @@ Responsibilities:
 NOTE: This is a Module 2 skeleton. Route wiring and DB table creation
 will be completed once database.py (Module 3) and routes.py (Module 6)
 are implemented.
+
+to run:
+cd backend
+uvicorn app.main:app --reload
 """
 
 import os

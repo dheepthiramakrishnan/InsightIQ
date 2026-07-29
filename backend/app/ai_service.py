@@ -1,33 +1,18 @@
-"""
-ai_service.py
---------------
-Integrates the Google Gemini API to generate AI-powered business
-insights from cleaned sales data and computed KPIs.
-
-Requires GEMINI_API_KEY to be set in the environment (see .env.example).
-
-Uses the current `google-genai` SDK (the older `google-generativeai`
-package has been deprecated by Google).
-"""
-
 import json
 import os
-
-from google import genai
+from groq import Groq
 from dotenv import load_dotenv
 
 load_dotenv()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = "gemini-2.5-flash"
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = "llama-3.3-70b-versatile"
 
-_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
-# Keys the response JSON must contain, and safe fallback values used
-# if the Gemini call fails or the API key isn't configured yet.
 _FALLBACK_INSIGHTS = {
     "executive_summary": (
-        "AI insights are unavailable right now. Configure GEMINI_API_KEY "
+        "AI insights are unavailable right now. Configure GROQ_API_KEY "
         "in your .env file to enable AI-generated business insights."
     ),
     "key_trends": [],
@@ -36,9 +21,7 @@ _FALLBACK_INSIGHTS = {
     "recommendations": [],
 }
 
-
 def _build_insights_prompt(kpi_data: dict, chart_data: dict) -> str:
-    """Construct a structured prompt summarizing the dataset for Gemini."""
     return f"""
 You are a business intelligence analyst. Based on the sales data summary
 below, generate concise, actionable business insights.
@@ -60,38 +43,27 @@ exactly this structure:
 }}
 """
 
-
 def generate_business_insights(kpi_data: dict, chart_data: dict) -> dict:
-    """
-    Send a structured summary of the dataset to Gemini and return
-    AI-generated business insights as a dict matching AIInsightResponse.
-
-    Falls back to a safe default response if the API key is missing or
-    the API call fails, so the rest of the app keeps working.
-    """
     if not _client:
         return _FALLBACK_INSIGHTS
 
     try:
         prompt = _build_insights_prompt(kpi_data, chart_data)
-        response = _client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
+        response = _client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
         )
-
-        raw_text = response.text.strip()
-        # Strip markdown code fences if Gemini wraps the JSON in ```json ... ```
+        raw_text = response.choices[0].message.content.strip()
         if raw_text.startswith("```"):
             raw_text = raw_text.strip("`")
             if raw_text.startswith("json\n"):
                 raw_text = raw_text[5:]
 
         parsed = json.loads(raw_text)
-
-        # Ensure all expected keys exist, falling back per-key if missing.
         return {key: parsed.get(key, _FALLBACK_INSIGHTS[key]) for key in _FALLBACK_INSIGHTS}
 
-    except Exception as e:  # noqa: BLE001 - broad catch so a bad API response never crashes the app
+    except Exception as e:
         fallback = dict(_FALLBACK_INSIGHTS)
         fallback["executive_summary"] = f"AI insight generation failed: {str(e)}"
         return fallback
